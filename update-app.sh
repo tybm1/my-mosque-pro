@@ -13,14 +13,15 @@ STAMP=$(date +%Y%m%d-%H%M)
 mkdir -p "backups/$STAMP" && cp www/index.html "backups/$STAMP/index.html" 2>/dev/null
 echo "1/5 Downloading the latest app..."
 curl -fsSL "https://tybm1.github.io/my-mosque-pro/index.html?v=$STAMP" -o "/tmp/mmp-index.html" || fail "couldn't download the app. Check the internet connection."
-grep -q "qbScreenAngle" /tmp/mmp-index.html && grep -q "app_name" /tmp/mmp-index.html || fail "the website doesn't have the newest version yet. Try again in 10 minutes."
+grep -q "qbScreenAngle" /tmp/mmp-index.html && grep -q "openLocHelp" /tmp/mmp-index.html || fail "the website doesn't have the newest version yet. Try again in 10 minutes."
 cp /tmp/mmp-index.html www/index.html
 [ -f www/adhan.umd.min.js ] || curl -fsSL "https://tybm1.github.io/my-mosque-pro/adhan.umd.min.js" -o www/adhan.umd.min.js
 echo "    done (old copy saved in backups/$STAMP)"
 
-# 2. Buzz on iPhone when you face the Qibla
-echo "2/5 Adding the vibration plugin..."
-npm install @capacitor/haptics@8.0.2 --save >/dev/null 2>&1 || echo "    (couldn't add it: the app still works, iPhone just won't buzz)"
+# 2. Plugins: buzz when you face the Qibla, and the phone's own location permission (clear "turn on location" help)
+echo "2/5 Adding the vibration and location plugins..."
+npm install @capacitor/haptics@8.0.2 --save >/dev/null 2>&1 || echo "    (couldn't add vibration: the app still works, iPhone just won't buzz)"
+npm install @capacitor/geolocation@8.2.6 --save >/dev/null 2>&1 || fail "couldn't add the location plugin. Check the internet connection."
 
 # 3. Copy into the iPhone and Android projects
 echo "3/5 Copying into the iPhone and Android apps..."

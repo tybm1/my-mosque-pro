@@ -595,6 +595,18 @@ input,select,textarea{font-size:16px!important}
 .pchips{display:flex;flex-wrap:wrap;gap:8px}
 .pchips button{padding:8px 14px;border-radius:100px;border:1.5px solid var(--border);font-size:14px;font-weight:500;color:var(--fg2)}
 .pchips button.on{border-color:var(--accent);color:var(--accent);background:var(--accent-dim)}
+.nt-mq{padding:11px 0}
+.nt-mq .nt-t{font-size:14.5px}
+.pr-cap{margin:-4px 20px 10px;font-size:12px;color:var(--fg3);line-height:1.4}
+.lh-why{font-size:13.5px;color:var(--fg2);line-height:1.5;margin:6px 0 14px}
+.lh-steps{margin:0 0 16px;padding:0;list-style:none;counter-reset:lh}
+.lh-steps li{counter-increment:lh;position:relative;padding:10px 0 10px 40px;font-size:14.5px;line-height:1.45;border-top:1px solid var(--border)}
+.lh-steps li:first-child{border-top:0}
+.lh-steps li::before{content:counter(lh);position:absolute;left:0;top:9px;width:26px;height:26px;border-radius:50%;background:#eef5f1;color:#3f7d61;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center}
+.lh-go,.lh-again{display:block;width:100%;padding:14px;border-radius:14px;font-size:15px;font-weight:600;margin-top:10px}
+.lh-go{background:#569E7E;color:#fff}
+.lh-again{background:var(--gold-dim);color:var(--gold)}
+.lh-alt{font-size:12.5px;color:var(--fg3);text-align:center;margin:14px 0 6px}
 .nt-note{font-size:13px;color:var(--fg);background:var(--gold-dim);border-radius:12px;padding:10px 12px;margin-top:12px;line-height:1.45}
 .nt-foot{font-size:12px;color:var(--fg2);margin-top:14px;line-height:1.45}
 .seg button{flex:1;padding:9px 0;border-radius:9px;font-size:14px;font-weight:500;color:var(--fg2)}
@@ -1115,7 +1127,7 @@ svg.mq-logo{fill:#569E7E!important;stroke:none!important;width:20px!important;he
 
     <div class="hero-card">
       <div class="hc-top">
-        <div class="hc-label">Next prayer</div>
+        <div class="hc-label" id="heroLbl">Next prayer starts</div>
         <div class="hc-badge" id="heroPill" hidden>Loading…</div>
       </div>
       <div class="hc-main">
@@ -1126,6 +1138,7 @@ svg.mq-logo{fill:#569E7E!important;stroke:none!important;width:20px!important;he
     </div>
 
     <div class="pr-strip" id="prayerStrip"></div>
+    <div class="pr-cap" id="prayerCap"></div>
 
 
     <div class="loc-slot"></div>
@@ -1245,6 +1258,7 @@ svg.mq-logo{fill:#569E7E!important;stroke:none!important;width:20px!important;he
 <div class="sk-toast" id="skToast" role="status" aria-live="polite"></div>
 
 <!-- ══ DONATE SHEET ══ -->
+<div class="dsheet" id="locHelpSheet"><div class="ds-scrim" onclick="closeLocHelp()"></div><div class="ds-panel" id="locHelpBody" role="dialog" aria-label="Turn on location"></div></div>
 <div class="dsheet" id="notifSheet"><div class="ds-scrim" onclick="closeNotif()"></div><div class="ds-panel" id="notifBody" role="dialog" aria-label="Notifications"></div></div>
 <div class="dsheet" id="donateSheet"><div class="ds-scrim" onclick="closeDonate()"></div><div class="ds-panel" id="donateBody" role="dialog" aria-label="Donate"></div></div>
 
@@ -1596,11 +1610,38 @@ function getTimes(m){
 // ── GEO ────────────────────────────────────────────────────────────────────────
 // geoState: idle | asking | granted | denied | error | unsupported
 let geoState='idle',locBanHidden=false;
+// In the phone apps, use the native location plugin: it shows the real iPhone/Android permission prompt
+// and tells us whether location was refused, so we can explain exactly how to turn it on.
+var geoPlug=null;
+function geoNative(){try{const C=window.Capacitor;if(!(C&&C.isNativePlatform&&C.isNativePlatform()))return null;if(!geoPlug)geoPlug=(C.Plugins&&C.Plugins.Geolocation)||null;return geoPlug}catch(e){return null}}
+function geoOS(){try{const p=window.Capacitor&&window.Capacitor.getPlatform&&window.Capacitor.getPlatform();if(p==='ios'||p==='android')return p}catch(e){}const u=navigator.userAgent||'';return /iPhone|iPad|iPod/.test(u)?'ios':/Android/.test(u)?'android':'web'}
+async function geoPerm(){                       // 'granted' | 'denied' | 'prompt' | null
+  const g=geoNative();
+  if(g){try{const r=await g.checkPermissions();const v=r.location||r.coarseLocation;return v==='granted'?'granted':v==='denied'?'denied':'prompt'}catch(e){if(e&&/disabled|services/i.test(e.message||''))return 'off';return null}}
+  try{if(navigator.permissions&&navigator.permissions.query)return (await navigator.permissions.query({name:'geolocation'})).state}catch(e){}
+  return null;
+}
+// getPos(ok, fail(code)) — code 1 = refused, 'off' = location switched off on the phone, other = couldn't get a fix
+async function getPos(ok,fail,opts){
+  const g=geoNative();
+  if(g){
+    try{
+      let r=await g.checkPermissions();let v=r.location||r.coarseLocation;
+      if(v!=='granted'&&v!=='denied'){r=await g.requestPermissions({permissions:['location','coarseLocation']});v=r.location||r.coarseLocation}
+      if(v!=='granted')return fail(1);
+      const pos=await g.getCurrentPosition({enableHighAccuracy:false,timeout:(opts&&opts.timeout)||15000,maximumAge:(opts&&opts.maximumAge)||600000});
+      ok(pos);
+    }catch(e){fail(/disabled|services|not enabled/i.test((e&&e.message)||'')?'off':(/denied|permission/i.test((e&&e.message)||'')?1:2))}
+    return;
+  }
+  if(!navigator.geolocation)return fail(2);
+  navigator.geolocation.getCurrentPosition(ok,err=>fail(err&&err.code===1?1:2),opts);
+}
 function initGeo(fromUser){
-  if(!navigator.geolocation){geoState='unsupported';renderLocBanner();return}
+  if(!navigator.geolocation&&!geoNative()){geoState='unsupported';renderLocBanner();return}
   if(fromUser){try{localStorage.setItem('mf_geo_asked','1')}catch(e){};locBanHidden=false}
   geoState='asking';renderLocBanner();
-  navigator.geolocation.getCurrentPosition(pos=>{
+  getPos(pos=>{
     geoState='granted';
     try{localStorage.setItem('mf_geo_asked','1')}catch(e){}
     userLat=pos.coords.latitude;userLng=pos.coords.longitude;geoWatch();
@@ -1609,9 +1650,10 @@ function initGeo(fromUser){
     if(nearest)getTimes(nearest).then(t=>{if(t){updateHero(t)}});
     renderHomeCards();renderMosqueList();renderLocBanner();if(!document.getElementById('followTab').hidden)renderFollowing();
     qb.useGps=true;if(!document.getElementById('qiblaTab').hidden)renderQibla();
-  },err=>{
-    geoState=(err&&err.code===1)?'denied':'error';renderLocBanner();
-  },{enableHighAccuracy:false,timeout:10000,maximumAge:600000});
+  },code=>{
+    geoState=code===1?'denied':code==='off'?'off':'error';renderLocBanner();
+    if(fromUser&&(geoState==='denied'||geoState==='off'))openLocHelp();
+  },{enableHighAccuracy:false,timeout:15000,maximumAge:600000});
 }
 // Keep following the user's location: nearby lists and the Qibla update when they've moved 300 m or more.
 let geoWatchId=null;
@@ -1629,12 +1671,17 @@ function geoUpdate(pos){
   if(!document.getElementById('qiblaTab').hidden)renderQibla();
 }
 function geoWatch(){
-  if(geoWatchId!==null||!navigator.geolocation)return;
+  if(geoWatchId!==null)return;
+  const g=geoNative();
+  if(g){try{g.watchPosition({enableHighAccuracy:false,maximumAge:60000,timeout:30000},(pos,err)=>{if(pos)geoUpdate(pos)}).then(id=>{geoWatchId=id}).catch(()=>{});geoWatchId='pending'}catch(e){}return}
+  if(!navigator.geolocation)return;
   try{geoWatchId=navigator.geolocation.watchPosition(geoUpdate,()=>{},{enableHighAccuracy:false,maximumAge:60000,timeout:30000})}catch(e){}
 }
-document.addEventListener('visibilitychange',()=>{
-  if(document.hidden||geoState!=='granted')return;
-  navigator.geolocation.getCurrentPosition(geoUpdate,()=>{},{enableHighAccuracy:false,maximumAge:60000,timeout:15000});
+document.addEventListener('visibilitychange',async()=>{
+  if(document.hidden)return;
+  if(geoState==='granted'){getPos(geoUpdate,()=>{},{maximumAge:60000,timeout:15000});return}
+  // Back from Settings: if location was just turned on, use it straight away.
+  if(geoState==='denied'||geoState==='off'){const p=await geoPerm();if(p==='granted'){closeLocHelp();initGeo(true)}}
 });
 const PIN_SVG='<svg viewBox="0 0 24 24"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.3 7 13 7 13s7-7.7 7-13c0-3.9-3.1-7-7-7zm0 9.5c-1.4 0-2.5-1.1-2.5-2.5S10.6 6.5 12 6.5s2.5 1.1 2.5 2.5S13.4 11.5 12 11.5z"/></svg>';
 function renderLocBanner(){
@@ -1643,24 +1690,51 @@ function renderLocBanner(){
   const C={
     idle:['See mosques near you','Turn on location to list the closest mosques first.','Turn on'],
     asking:['Finding your location…','Tap Allow if your phone asks.','Turn on'],
-    denied:['Location is off','Allow location for this app in your phone’s Settings, then try again.','Try again'],
+    denied:['Location is off for My Mosque Pro','Turn it on in your phone’s Settings to see the mosques near you.','How to turn on'],
+    off:['Location is switched off on your phone','Turn on Location Services to see the mosques near you.','How to turn on'],
     error:['Couldn’t find you','Check location is switched on, then try again.','Try again'],
     unsupported:['Location isn’t available','You can still search for any mosque in the UK.','']
   }[geoState]||[];
-  const html=`<div class="loc-ban"><div class="loc-ban-ic">${PIN_SVG}</div><div class="loc-ban-tx"><b>${C[0]}</b><span>${C[1]}</span></div>${C[2]?`<button class="loc-ban-go" onclick="initGeo(true)"${geoState==='asking'?' disabled':''}>${C[2]}</button>`:''}<button class="loc-ban-x" onclick="locBanHidden=true;renderLocBanner()" aria-label="Dismiss"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>`;
+  const html=`<div class="loc-ban"><div class="loc-ban-ic">${PIN_SVG}</div><div class="loc-ban-tx"><b>${C[0]}</b><span>${C[1]}</span></div>${C[2]?`<button class="loc-ban-go" onclick="${geoState==='denied'||geoState==='off'?'openLocHelp()':'initGeo(true)'}"${geoState==='asking'?' disabled':''}>${C[2]}</button>`:''}<button class="loc-ban-x" onclick="locBanHidden=true;renderLocBanner()" aria-label="Dismiss"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>`;
   els.forEach(e=>e.innerHTML=html);
 }
 async function startGeo(){
-  let perm=null;
-  try{if(navigator.permissions&&navigator.permissions.query){perm=(await navigator.permissions.query({name:'geolocation'})).state}}catch(e){}
-  if(!navigator.geolocation){geoState='unsupported';renderLocBanner();return}
+  if(!navigator.geolocation&&!geoNative()){geoState='unsupported';renderLocBanner();return}
+  const perm=await geoPerm();
   if(perm==='granted'){initGeo();return}
   if(perm==='denied'){geoState='denied';renderLocBanner();return}
+  if(perm==='off'){geoState='off';renderLocBanner();return}
   let asked=false;try{asked=localStorage.getItem('mf_geo_asked')==='1'}catch(e){}
   renderLocBanner();
   if(!guideDone())openGuide();
   else if(asked&&perm!=='prompt')initGeo();
 }
+
+// Step-by-step help for turning location on, written for the phone the person is using.
+function locHelpSteps(os){
+  if(os==='ios')return geoState==='off'?
+    ['Open the <b>Settings</b> app','Tap <b>Privacy &amp; Security</b>','Tap <b>Location Services</b> and switch it <b>on</b>','Scroll down, tap <b>My Mosque Pro</b> and choose <b>While Using the App</b>','Come back to My Mosque Pro']:
+    ['Tap <b>Open Settings</b> below (or open the <b>Settings</b> app and tap <b>My Mosque Pro</b>)','Tap <b>Location</b>','Choose <b>While Using the App</b>','Turn on <b>Precise Location</b> for the most accurate Qibla','Come back to My Mosque Pro'];
+  if(os==='android')return geoState==='off'?
+    ['Swipe down from the top of the screen','Tap the <b>Location</b> tile to switch it <b>on</b>','Come back to My Mosque Pro and tap <b>Try again</b>']:
+    ['Open the <b>Settings</b> app','Tap <b>Apps</b>, then <b>My Mosque Pro</b>','Tap <b>Permissions</b>, then <b>Location</b>','Choose <b>Allow only while using the app</b>','Come back to My Mosque Pro'];
+  return ['Click the <b>padlock</b> or settings icon next to the web address','Set <b>Location</b> to <b>Allow</b>','Reload the page'];
+}
+function openLocHelp(){
+  const os=geoOS(),el=document.getElementById('locHelpBody');if(!el)return;
+  const name={ios:'iPhone',android:'Android phone',web:'browser'}[os];
+  el.innerHTML=`<div class="ds-grab"></div>
+    <div class="ds-head"><div><div class="ds-k">Location</div><div class="ds-name">Turn on location on your ${name}</div></div>
+      <button class="ds-x" onclick="closeLocHelp()" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
+    <div class="lh-why">My Mosque Pro uses your location to show the mosques closest to you and the Qibla direction. It stays on your phone and is never sent to us.</div>
+    <ol class="lh-steps">${locHelpSteps(os).map(t=>`<li>${t}</li>`).join('')}</ol>
+    ${os==='ios'&&geoState!=='off'?`<button class="lh-go" onclick="openAppSettings()">Open Settings</button>`:''}
+    <button class="lh-again" onclick="closeLocHelp();initGeo(true)">I’ve turned it on — try again</button>
+    <div class="lh-alt">Prefer not to? You can still search for any mosque by name, town or postcode.</div>`;
+  document.getElementById('locHelpSheet').classList.add('open');
+}
+function closeLocHelp(){const s=document.getElementById('locHelpSheet');if(s)s.classList.remove('open')}
+function openAppSettings(){try{window.location.href='app-settings:'}catch(e){}}
 
 // ── FIRST-RUN GUIDE (guided tour) ───────────────────────────────────────────
 const G_IC={
@@ -1843,6 +1917,9 @@ function updateHero(t){
   document.getElementById('heroPill').textContent=diff>0?(h>0?`${h}h ${m}m`:`${m} min`):`under a minute`;
   const strip=document.getElementById('prayerStrip');
   strip.innerHTML=PR.map(p=>{const isN=p===next,isP=!isN&&toM(t[p])<nowM();return`<div class="ps${isN?' cur':isP?' past':''}"><div class="ps-n">${LBL[p]}</div><div class="ps-t">${fmt(t[p])}</div></div>`}).join('');
+  const cap=document.getElementById('prayerCap'),near=sortedMosques()[0];
+  if(cap)cap.textContent=`Prayer start times ${userLat!=null?'near you':near?'for '+near.c:''}. Jamaat times are on each mosque’s page.`;
+  if(userLat!=null){try{NT.loc={lat:userLat,lng:userLng,name:near?near.c:'',hanafi:near?asrHanafi(near):true};localStorage.setItem('mmp_notif',JSON.stringify(NT))}catch(e){}}
 }
 
 function renderDefaultMosqueSection(){
@@ -1948,7 +2025,7 @@ function openDetail(id){
     timeline=(J?`<div class="tl-head"><span></span><span></span><span>Jamaat</span></div>`:'')+PR.map(p=>{const isN=p===next,isP=!isN&&toM(t[p])<nowM()&&!(next==='Fajr'&&false);
       return J?`<div class="tl j${isN?' now':isP?' past':''}"><span class="tl-dot"></span><span class="tl-n">${LBL[p]}</span><span class="tl-t">${p==='Sunrise'?fmt(t[p]):J[p]?fmt(J[p]):'—'}</span></div>`
       :`<div class="tl${isN?' now':isP?' past':''}"><span class="tl-dot"></span><span class="tl-n">${LBL[p]}</span><span class="tl-t">${fmt(t[p])}</span></div>`}).join('')
-      +(J?'':`<div class="tl-cap">Start times only — this mosque’s jamaat times aren’t available yet. Asr calculated by the ${asrHanafi(m)?'Hanafi':'Shafi’i'} method.</div>`);
+      +(J?'':`<div class="tl-cap">These are prayer start times, not jamaat times. We’re working on adding this mosque’s jamaat times. Asr calculated by the ${asrHanafi(m)?'Hanafi':'Shafi’i'} method.</div>`);
   }
   // sisters
   const sMap={yes:['Available','s-yes'],no:['Not available','s-no']};
@@ -2076,7 +2153,7 @@ function renderFollowing(){
     const t=cache[m.id];const open=isOpen(t);const next=nextPr(t);
     const isDef=defaultMosqueId===m.id;
     const J=jamFor(m);
-    const times=t?PR.map(p=>{const isN=p===next,isP=!isN&&toM(t[p])<nowM();const v=J&&J[p]?J[p]:t[p];return`<div class="ft${isN?' cur':isP?' past':''}"><div class="ft-n">${LBL[p]}</div><div class="ft-t">${fmt(v)}</div></div>`}).join('')+`<div class="ft-kind${J?' j':''}">${J?'Jamaat times':'Start times'}</div>`:`<div class="ft-load">Loading prayer times…</div>`;
+    const times=t?PR.map(p=>{const isN=p===next,isP=!isN&&toM(t[p])<nowM();const v=J&&J[p]?J[p]:t[p];return`<div class="ft${isN?' cur':isP?' past':''}"><div class="ft-n">${LBL[p]}</div><div class="ft-t">${fmt(v)}</div></div>`}).join('')+`<div class="ft-kind${J?' j':''}">${J?'Jamaat times':'Start times · jamaat times coming soon'}</div>`:`<div class="ft-load">Loading prayer times…</div>`;
     return`<div class="fcard${isDef?' def':''}" onclick="openDetail(${m.id})">
       <div class="fc-head">
         <div class="mr-ico">${mosqueIconFor(m.id)}</div>
@@ -2106,8 +2183,26 @@ function renderCharities(){
 
 // ── NOTIFICATIONS ───────────────────────────────────────────────────────────
 // Scheduled on the phone (Capacitor LocalNotifications) from the times already downloaded: no server.
-var NT={jam:false,min:15,pr:{Fajr:1,Dhuhr:1,Asr:1,Maghrib:1,Isha:1},jum:false,jumAt:'10:00',chg:false},ntDenied=false,ntQ=null;
+var NT={jam:false,min:15,pr:{Fajr:1,Dhuhr:1,Asr:1,Maghrib:1,Isha:1},jum:false,jumAt:'10:00',chg:false,mute:{},adh:false,apr:{Fajr:1,Dhuhr:1,Asr:1,Maghrib:1,Isha:1},loc:null},ntDenied=false,ntQ=null;
 try{Object.assign(NT,JSON.parse(localStorage.getItem('mmp_notif')||'{}'))}catch(e){}
+if(!NT.mute||typeof NT.mute!=='object')NT.mute={};
+if(!NT.apr||typeof NT.apr!=='object')NT.apr={Fajr:1,Dhuhr:1,Asr:1,Maghrib:1,Isha:1};
+function ntApr(p){NT.apr[p]=NT.apr[p]?0:1;ntSave()}
+// Where start times are worked out for: your last known location, else your default mosque, else London.
+function ntWhere(){
+  if(userLat!=null){const n=sortedMosques()[0];return{lat:userLat,lng:userLng,name:'near you',hanafi:n?asrHanafi(n):true}}
+  if(NT.loc&&NT.loc.lat!=null)return{...NT.loc,name:NT.loc.name?'in '+NT.loc.name:'near you'};
+  const d=MOSQUES.find(x=>x.id===defaultMosqueId)||following.map(id=>MOSQUES.find(x=>x.id===id)).find(Boolean);
+  if(d)return{lat:d.lat,lng:d.lng,name:'in '+d.c,hanafi:asrHanafi(d)};
+  return{lat:51.5074,lng:-0.1278,name:'in London',hanafi:true};
+}
+function ntStarts(day,w){
+  try{const prm=adhan.CalculationMethod.MuslimWorldLeague();prm.madhab=w.hanafi?adhan.Madhab.Hanafi:adhan.Madhab.Shafi;
+    const pt=new adhan.PrayerTimes(new adhan.Coordinates(w.lat,w.lng),day,prm);
+    return{Fajr:pt.fajr,Dhuhr:pt.dhuhr,Asr:pt.asr,Maghrib:pt.maghrib,Isha:pt.isha}}catch(e){return null}
+}
+function ntOn(id){return !NT.mute[id]}
+function ntMosque(id){if(NT.mute[id])delete NT.mute[id];else NT.mute[id]=1;ntSave()}
 var ntPlug=null;function ntLN(){try{const C=window.Capacitor;if(!(C&&C.isNativePlatform&&C.isNativePlatform()))return null;if(!ntPlug)ntPlug=(C.Plugins&&C.Plugins.LocalNotifications)||(C.registerPlugin&&C.registerPlugin('LocalNotifications'))||null;return ntPlug}catch(e){return null}}
 function ntSave(){try{localStorage.setItem('mmp_notif',JSON.stringify(NT))}catch(e){}ntQueue();renderNotif()}
 async function ntToggle(k){
@@ -2120,9 +2215,15 @@ function ntJumAt(v){NT.jumAt=v;ntSave()}
 function ntAt(key,t){const d=new Date(`${key}T${t.slice(0,5)}:00`);return isNaN(d)?null:d}
 function ntJumRows(m,day){if(!m.jm)return null;const bst=ukSummer(day);return m.jm.r.map(([l,s,w])=>[l,bst?s:(w===null?null:(w||s))])}
 function ntPlan(now=new Date()){
-  const out=[],mine=following.map(id=>MOSQUES.find(x=>x.id===id)).filter(Boolean);
+  const out=[],mine=following.filter(ntOn).map(id=>MOSQUES.find(x=>x.id===id)).filter(Boolean);
+  const where=NT.adh&&typeof adhan!=='undefined'?ntWhere():null;
   for(let d=0;d<7;d++){
     const day=new Date(now.getFullYear(),now.getMonth(),now.getDate()+d,12),key=todayKey(day),fri=day.getDay()===5;
+    if(where){const st=ntStarts(day,where);if(st)PR5.forEach(p=>{
+      if(!NT.apr[p]||!st[p]||st[p]<=now)return;
+      const hm=`${String(st[p].getHours()).padStart(2,'0')}:${String(st[p].getMinutes()).padStart(2,'0')}`;
+      out.push({at:st[p],title:`${fri&&p==='Dhuhr'?'Jumu’ah / Dhuhr':p} time has started`,body:`${p} began at ${fmt(hm)} ${where.name}`});
+    })}
     mine.forEach(m=>{
       const e=jamEffective(m,key);
       if(NT.jam&&e)PR5.forEach(p=>{
@@ -2159,18 +2260,26 @@ function openNotif(){renderNotif();document.getElementById('notifSheet').classLi
 function closeNotif(){document.getElementById('notifSheet').classList.remove('open')}
 function renderNotif(){
   const el=document.getElementById('notifBody');if(!el)return;
-  const mine=following.map(id=>MOSQUES.find(x=>x.id===id)).filter(Boolean);
+  const all=following.map(id=>MOSQUES.find(x=>x.id===id)).filter(Boolean);
+  const mine=all.filter(m=>ntOn(m.id));
   const withJam=mine.filter(m=>jamEffective(m)).length,withJum=mine.filter(m=>m.jm).length;
   const sw=(k,t,sub)=>`<button class="nt-row" role="switch" aria-checked="${!!NT[k]}" onclick="ntToggle('${k}')"><div><div class="nt-t">${t}</div><div class="nt-s">${sub}</div></div><span class="sw${NT[k]?' on':''}"></span></button>`;
   const notes=[];
   if(!ntLN())notes.push('Notifications work in the My Mosque Pro app for iPhone and Android. They aren’t sent from the web version.');
   if(ntDenied)notes.push('Notifications are turned off for My Mosque Pro in your phone’s Settings. Turn them on there to get reminders.');
-  if(!mine.length)notes.push('Follow a mosque to get reminders for it.');
+  if(!all.length)notes.push('Follow a mosque to get reminders for it.');
+  else if(!mine.length)notes.push('All your mosques are switched off below, so you won’t get any reminders.');
   el.innerHTML=`<div class="ds-grab"></div>
     <div class="ds-head"><div><div class="ds-k">Notifications</div><div class="ds-name">Reminders for your mosques</div></div>
       <button class="ds-x" onclick="closeNotif()" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
     ${notes.map(n=>`<div class="nt-note">${n}</div>`).join('')}
-    <div class="nt-blk">${sw('jam','Jamaat reminders','Before each jamaat at the mosques you follow')}
+    <div class="nt-blk">${sw('adh','Prayer start times','When each prayer time begins where you are')}
+      ${NT.adh?`<div class="ds-l">Prayers</div>
+      <div class="pchips">${PR5.map(p=>`<button class="${NT.apr[p]?'on':''}" aria-pressed="${!!NT.apr[p]}" onclick="ntApr('${p}')">${p}</button>`).join('')}</div>
+      <div class="nt-s">Times are worked out ${typeof adhan!=='undefined'?ntWhere().name:'for your area'}.</div>`:''}</div>
+    ${all.length?`<div class="nt-blk"><div class="nt-t">Which mosques</div><div class="nt-s">Choose the mosques you want reminders from.${all.length>1?' Switch off any you only follow to see their times.':''}</div>
+      ${all.map(m=>`<button class="nt-row nt-mq" role="switch" aria-checked="${ntOn(m.id)}" onclick="ntMosque(${m.id})"><div><div class="nt-t">${esc(m.n)}</div><div class="nt-s">${esc(m.c||'')}${m.id===defaultMosqueId?' · Default':''}</div></div><span class="sw${ntOn(m.id)?' on':''}"></span></button>`).join('')}</div>`:''}
+    <div class="nt-blk">${sw('jam','Jamaat reminders','Before each jamaat at the mosques you chose')}
       ${NT.jam?`<div class="ds-l">How long before</div>
       <div class="seg">${[5,10,15,20,30].map(v=>`<button class="${NT.min===v?'on':''}" onclick="ntMin(${v})">${v} min</button>`).join('')}</div>
       <div class="ds-l">Prayers</div>
@@ -2459,13 +2568,16 @@ function qbCity(){
 }
 function qbUseGps(){
   const note=document.getElementById('locGpsNote');
-  if(!navigator.geolocation){if(note)note.textContent='Location isn’t available on this device. Choose a city below.';return}
+  if(!navigator.geolocation&&!geoNative()){if(note)note.textContent='Location isn’t available on this device. Choose a city below.';return}
   if(note)note.textContent='Finding your location…';
-  navigator.geolocation.getCurrentPosition(pos=>{
-    userLat=pos.coords.latitude;userLng=pos.coords.longitude;qb.useGps=true;
+  getPos(pos=>{
+    userLat=pos.coords.latitude;userLng=pos.coords.longitude;qb.useGps=true;geoState='granted';geoWatch();
     try{localStorage.removeItem('mf_qcity')}catch(e){};qb.city=null;
-    closeLoc();renderQibla();renderHomeCards();
-  },()=>{if(note)note.textContent='Location isn’t shared here. Choose your city below instead.'},{timeout:10000,maximumAge:600000});
+    closeLoc();renderQibla();renderHomeCards();renderLocBanner();
+  },code=>{
+    if(code===1||code==='off'){geoState=code===1?'denied':'off';closeLoc();renderLocBanner();openLocHelp()}
+    else if(note)note.textContent='Couldn’t find your location. Choose your city below instead.';
+  },{timeout:15000,maximumAge:600000});
 }
 function qbSetCity(i){const c=QCITIES[i];qb.useGps=false;qb.city={label:c[0],country:c[1],lat:c[2],lng:c[3]};try{localStorage.setItem('mf_qcity',JSON.stringify(qb.city))}catch(e){}closeLoc();renderQibla()}
 function openLoc(){document.getElementById('locBody').innerHTML=`<div class="ds-grab"></div>
