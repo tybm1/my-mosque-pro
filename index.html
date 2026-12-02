@@ -2020,12 +2020,12 @@ function openDetail(id){
     let diff=toM(t[next])-nowM(); if(diff<=0&&next==='Fajr')diff+=1440;
     const h=Math.floor(diff/60),mm=diff%60;
     const inTxt=diff<=0?'starting now':h>0?`in ${h}h ${mm}m`:`in ${mm} min`;
-    hero=`<div class="dn-hero"><div class="dn-label">Next prayer</div><div class="dn-row"><span class="dn-name">${LBL[next]}</span><span class="dn-time">${fmt(t[next])}</span></div><div class="pbar-wrap" id="dnBar">${barHTML(t,next)}</div></div>`;
     const J=jamFor(m);
-    timeline=(J?`<div class="tl-head"><span></span><span></span><span>Jamaat</span></div>`:'')+PR.map(p=>{const isN=p===next,isP=!isN&&toM(t[p])<nowM()&&!(next==='Fajr'&&false);
+    hero=`<div class="dn-hero"><div class="dn-label">${J?'Next prayer':'Next prayer starts'}</div><div class="dn-row"><span class="dn-name">${LBL[next]}</span><span class="dn-time">${fmt(t[next])}</span></div><div class="pbar-wrap" id="dnBar">${barHTML(t,next)}</div></div>`;
+    timeline=(J?`<div class="tl-head"><span></span><span></span><span>Jamaat</span></div>`:`<div class="tl-head"><span></span><span></span><span>Start time</span></div>`)+PR.map(p=>{const isN=p===next,isP=!isN&&toM(t[p])<nowM()&&!(next==='Fajr'&&false);
       return J?`<div class="tl j${isN?' now':isP?' past':''}"><span class="tl-dot"></span><span class="tl-n">${LBL[p]}</span><span class="tl-t">${p==='Sunrise'?fmt(t[p]):J[p]?fmt(J[p]):'—'}</span></div>`
       :`<div class="tl${isN?' now':isP?' past':''}"><span class="tl-dot"></span><span class="tl-n">${LBL[p]}</span><span class="tl-t">${fmt(t[p])}</span></div>`}).join('')
-      +(J?'':`<div class="tl-cap">These are prayer start times, not jamaat times. We’re working on adding this mosque’s jamaat times. Asr calculated by the ${asrHanafi(m)?'Hanafi':'Shafi’i'} method.</div>`);
+      +(J?'':`<div class="tl-cap">These are start times. Jamaat times will be added. Asr calculated by the ${asrHanafi(m)?'Hanafi':'Shafi’i'} method.</div>`);
   }
   // sisters
   const sMap={yes:['Available','s-yes'],no:['Not available','s-no']};
@@ -2153,7 +2153,7 @@ function renderFollowing(){
     const t=cache[m.id];const open=isOpen(t);const next=nextPr(t);
     const isDef=defaultMosqueId===m.id;
     const J=jamFor(m);
-    const times=t?PR.map(p=>{const isN=p===next,isP=!isN&&toM(t[p])<nowM();const v=J&&J[p]?J[p]:t[p];return`<div class="ft${isN?' cur':isP?' past':''}"><div class="ft-n">${LBL[p]}</div><div class="ft-t">${fmt(v)}</div></div>`}).join('')+`<div class="ft-kind${J?' j':''}">${J?'Jamaat times':'Start times · jamaat times coming soon'}</div>`:`<div class="ft-load">Loading prayer times…</div>`;
+    const times=t?PR.map(p=>{const isN=p===next,isP=!isN&&toM(t[p])<nowM();const v=J&&J[p]?J[p]:t[p];return`<div class="ft${isN?' cur':isP?' past':''}"><div class="ft-n">${LBL[p]}</div><div class="ft-t">${fmt(v)}</div></div>`}).join('')+`<div class="ft-kind${J?' j':''}">${J?'Jamaat times':'Start times · jamaat times will be added'}</div>`:`<div class="ft-load">Loading prayer times…</div>`;
     return`<div class="fcard${isDef?' def':''}" onclick="openDetail(${m.id})">
       <div class="fc-head">
         <div class="mr-ico">${mosqueIconFor(m.id)}</div>
