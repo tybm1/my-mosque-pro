@@ -27,9 +27,8 @@ npm install @capacitor/geolocation@8.2.6 --save >/dev/null 2>&1 || fail "couldn'
 echo "3/5 Copying into the iPhone and Android apps..."
 npx cap sync || fail "the copy step (npx cap sync) didn't finish."
 
-# 4. New build numbers (version 2.0.1 if 2.0.0 is already live in the App Store)
-echo ""
-read -r -p "4/5 Is version 2.0.0 already LIVE in the App Store? (y/n) " LIVE
+# 4. New version: next number up (e.g. 2.0.1 -> 2.0.2) plus new build numbers, so the stores accept it
+echo "4/5 Setting the new version..."
 GRADLE=android/app/build.gradle
 PBX=ios/App/App.xcodeproj/project.pbxproj
 OLDC=$(grep -Eo 'versionCode [0-9]+' "$GRADLE" | head -1 | awk '{print $2}')
@@ -38,13 +37,10 @@ NEWC=$((OLDC+1)); sed -i '' "s/versionCode $OLDC/versionCode $NEWC/" "$GRADLE"
 OLDB=$(grep -Eo 'CURRENT_PROJECT_VERSION = [0-9]+' "$PBX" | head -1 | awk '{print $3}')
 [ -n "$OLDB" ] || fail "couldn't find the iPhone build number in $PBX."
 NEWB=$((OLDB+1)); sed -i '' -E "s/CURRENT_PROJECT_VERSION = [0-9]+;/CURRENT_PROJECT_VERSION = $NEWB;/g" "$PBX"
-if [ "$LIVE" = "y" ] || [ "$LIVE" = "Y" ]; then
-  sed -i '' -E 's/versionName "[^"]*"/versionName "2.0.1"/' "$GRADLE"
-  sed -i '' -E 's/MARKETING_VERSION = [0-9.]+;/MARKETING_VERSION = 2.0.1;/g' "$PBX"
-  VER="2.0.1"
-else
-  VER=$(grep -Eo 'MARKETING_VERSION = [0-9.]+' "$PBX" | head -1 | awk '{print $3}')
-fi
+OLDV=$(grep -Eo 'MARKETING_VERSION = [0-9.]+' "$PBX" | head -1 | awk '{print $3}')
+VER=$(echo "$OLDV" | awk -F. '{printf "%d.%d.%d", $1, $2, $3+1}')
+sed -i '' -E "s/versionName \"[^\"]*\"/versionName \"$VER\"/" "$GRADLE"
+sed -i '' -E "s/MARKETING_VERSION = [0-9.]+;/MARKETING_VERSION = $VER;/g" "$PBX"
 echo "    Version $VER · iPhone build $NEWB · Android versionCode $NEWC"
 
 # 5. Build Android, then open Xcode for the iPhone upload
@@ -59,6 +55,7 @@ if [ -f android/app/build/outputs/bundle/release/app-release.aab ]; then
 else
   echo "    The Android build didn't finish (send Claude a screenshot). Carrying on with iPhone."
 fi
+[ -n "$MMP_CHAIN" ] && exit 0   # run from "Update and Upload App.command": it uploads the iPhone app next
 if [ -d ios/App/App.xcworkspace ]; then open ios/App/App.xcworkspace; else open ios/App/App.xcodeproj; fi
 
 echo ""
